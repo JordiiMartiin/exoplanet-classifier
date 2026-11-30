@@ -26,6 +26,13 @@ DEFAULT_CACHE = Path(
     os.environ.get("EXOPLANET_CACHE", Path.home() / ".cache/exoplanet/lightcurves")
 )
 MAST_ROOT = "https://archive.stsci.edu/missions/kepler/lightcurves"
+
+
+def mast_root() -> str:
+    """Archive root URL; overridable with ``EXOPLANET_MAST_ROOT`` (used by the tests)."""
+    return os.environ.get("EXOPLANET_MAST_ROOT", MAST_ROOT)
+
+
 _LLC_RE = re.compile(r"kplr\d{9}-\d{13}_llc\.fits")
 
 
@@ -41,7 +48,7 @@ class Segment:
 def star_dir_url(kepid: int) -> str:
     """MAST directory for a star: ``.../XXXX/XXXXXXXXX/`` (first 4 digits, then all 9)."""
     k = f"{int(kepid):09d}"
-    return f"{MAST_ROOT}/{k[:4]}/{k}/"
+    return f"{mast_root()}/{k[:4]}/{k}/"
 
 
 def list_llc_files(kepid: int, session: requests.Session, timeout: float = 30.0) -> list[str]:

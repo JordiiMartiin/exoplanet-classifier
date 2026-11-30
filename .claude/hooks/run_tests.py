@@ -27,7 +27,7 @@ def main() -> int:
     if rel.suffix != ".py" or rel.parts[0] not in ("src", "tests"):
         return 0
     res = subprocess.run(
-        [PYTHON, "-m", "pytest", "-q", "-x", "--no-header"],
+        [PYTHON, "-m", "pytest", "-q", "-x", "--no-header", "-m", "not slow"],
         cwd=ROOT,
         capture_output=True,
         text=True,

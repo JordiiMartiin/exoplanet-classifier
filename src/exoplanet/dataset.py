@@ -8,6 +8,7 @@ are skipped, so an interrupted build can simply be re-run.
 from __future__ import annotations
 
 import logging
+import multiprocessing
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -100,7 +101,10 @@ def build(
 
     failures = []
     start = time.time()
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    # "spawn" (not fork): forking a process that already runs threads (e.g. after
+    # TensorFlow or a notebook kernel was loaded) can deadlock the children.
+    ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
         futures = {pool.submit(_work, k, groups[k], out_dir, retries, cache_dir): k for k in todo}
         for i, fut in enumerate(as_completed(futures), 1):
             kepid = futures[fut]

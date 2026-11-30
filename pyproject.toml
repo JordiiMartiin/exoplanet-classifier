@@ -29,6 +29,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["slow: needs TensorFlow / takes more than a few seconds"]
 
 [tool.ruff]
 line-length = 100
