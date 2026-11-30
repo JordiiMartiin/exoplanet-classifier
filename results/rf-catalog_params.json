@@ -1,0 +1,23 @@
+{
+  "cv_auc": 0.9693713500526338,
+  "n_estimators": 600,
+  "max_depth": 30,
+  "min_samples_leaf": 1,
+  "max_features": 0.5,
+  "class_weight": "balanced",
+  "importances": {
+    "tce_dor": 0.3209,
+    "tce_steff": 0.1266,
+    "log_tce_model_snr": 0.0893,
+    "log_tce_prad": 0.0853,
+    "log_tce_period": 0.0783,
+    "tce_num_transits": 0.0513,
+    "tce_ror": 0.0459,
+    "tce_impact": 0.0405,
+    "log_tce_duration": 0.04,
+    "tce_sradius": 0.0372,
+    "log_tce_max_mult_ev": 0.0349,
+    "log_tce_depth": 0.0303,
+    "tce_slogg": 0.0195
+  }
+}

@@ -20,11 +20,33 @@ variability that happens to look periodic.</em></p>
 
 ## Results
 
-RESULTS_TABLE
+Test set: 1,569 TCEs on 987 stars never seen in training or tuning (351 planet candidates).
+
+| Model | AUC (95% CI) | Avg. precision | Accuracy | Precision | Recall | Recall @ 90% prec. |
+|---|---|---|---|---|---|---|
+| AstroNet CNN (views), ensemble of 3 | 0.985 (0.981–0.990) | 0.942 | 0.952 | 0.871 | 0.920 | 0.875 |
+| Random Forest (view features) | 0.958 (0.947–0.968) | 0.845 | 0.894 | 0.705 | 0.900 | 0.496 |
+| Random Forest (Kepler pipeline features) | 0.969 (0.961–0.978) | 0.874 | 0.921 | 0.779 | 0.903 | 0.547 |
+| *Shallue & Vanderburg 2018 (AstroNet)* | *0.988* | – | *0.960* | – | – | – |
 
 <p align="center"><img src="results/figures/roc_pr.png" width="85%"></p>
 
-RESULTS_DISCUSSION
+- **The CNN matches the paper within error:** test AUC 0.985 with a 95% confidence interval
+  of 0.981–0.990 (bootstrap over stars), against 0.988 for AstroNet. Accuracy is slightly
+  lower (0.952 vs 0.960), and this uses an ensemble of 3 networks instead of 10.
+- **Learning from the raw light-curve shape beats expert features.** The Random Forest on the
+  Kepler pipeline's own fitted parameters reaches 0.969; with features computed from the
+  same views the CNN sees, 0.958. The gap is largest where it matters for a survey: at 90%
+  precision the CNN recovers 88% of the planets, the best RF 55%.
+- **Eclipsing binaries are the hard case.** AUC is 0.997 for planets vs. non-transiting
+  phenomena but 0.983 for planets vs. astrophysical false positives. The confident mistakes
+  (`results/figures/errors_cnn.png`) are clean U-shaped transits with no secondary eclipse
+  that are labelled AFP: from the light curve alone they look like planets, and are probably
+  blended background binaries that only centroid data can reveal (not used here). The
+  missed planets are very noisy signals or dips that are unusually wide for their period.
+- **The two model families make different mistakes.** On 35 test TCEs only the RF is right,
+  on 83 only the CNN; both fail on 41. That suggests an ensemble of both could help.
+- Analysis per signal-to-noise, calibration and training curves: `notebooks/02_results.ipynb`.
 
 ## How it works
 
@@ -76,7 +98,7 @@ python -m venv .venv && source .venv/bin/activate
 make install          # numpy, astropy, scikit-learn, tensorflow, optuna, ...
 make test             # 43 tests on synthetic light curves, no network needed
 make data             # downloads ~55 GB of FITS from MAST (≈35 min), keeps a ~6 GB cache
-make train            # 2 Random Forests (Optuna) + 5 CNNs, ~X min on an RTX 3070
+make train            # 2 RFs (Optuna, ~5 min each) + CNN ensemble (~8 min on an RTX 3070, fp16)
 make figures          # results/figures/*.png and results/summary.md
 make notebooks        # re-executes the notebooks
 ```

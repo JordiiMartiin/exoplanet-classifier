@@ -1,0 +1,30 @@
+{
+  "model": "rf-views",
+  "ensemble": null,
+  "train_seconds": 228.5,
+  "n_tce": {
+    "train": 12552,
+    "val": 1616,
+    "test": 1569
+  },
+  "test": {
+    "n": 1569,
+    "positives": 351,
+    "auc": 0.958223981212487,
+    "average_precision": 0.8450523799779883,
+    "accuracy": 0.8935627788400254,
+    "precision": 0.7053571428571429,
+    "recall": 0.9002849002849003
+  },
+  "test_ci95": {
+    "auc": [
+      0.9474160911763234,
+      0.9677313451044479
+    ],
+    "average_precision": [
+      0.7982603156331715,
+      0.8882946485238018
+    ]
+  },
+  "test_recall_at_precision_0.9": 0.49572649572649574
+}

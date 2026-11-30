@@ -1,0 +1,30 @@
+{
+  "model": "rf-catalog",
+  "ensemble": null,
+  "train_seconds": 267.9,
+  "n_tce": {
+    "train": 12552,
+    "val": 1616,
+    "test": 1569
+  },
+  "test": {
+    "n": 1569,
+    "positives": 351,
+    "auc": 0.969421170570596,
+    "average_precision": 0.874023849231249,
+    "accuracy": 0.9209687699171447,
+    "precision": 0.7788697788697788,
+    "recall": 0.9031339031339032
+  },
+  "test_ci95": {
+    "auc": [
+      0.961187617098083,
+      0.9775183890470445
+    ],
+    "average_precision": [
+      0.8306586027488639,
+      0.9119924230648243
+    ]
+  },
+  "test_recall_at_precision_0.9": 0.5470085470085471
+}

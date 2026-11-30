@@ -3,7 +3,7 @@ PY ?= python
 # More than the 9,865 labelled stars = the full DR24 training set.
 STARS ?= 100000
 WORKERS ?= 12
-ENSEMBLE ?= 5
+ENSEMBLE ?= 3
 
 .PHONY: all install test lint data train figures notebooks clean
 
