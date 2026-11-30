@@ -8,7 +8,7 @@ Portfolio project: code, README, commits and comments in **English**.
   Run everything as `~/.venvs/exoplanet/bin/python ...`; the package is installed editable.
 - Raw light-curve cache: `~/.cache/exoplanet/lightcurves` (~6.5 GB, one .npz per star).
   Re-processing after a change to `preprocess.py`: `python scripts/build_dataset.py --n-stars 100000 --rebuild`
-  (no download, ~10 min on 12 cores).
+  (no download, ~4 min on 12 cores).
 - GPU: RTX 3070 8 GB, TensorFlow 2.22 / Keras 3.
 
 ## Commands
