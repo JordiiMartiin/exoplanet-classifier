@@ -119,6 +119,9 @@ def main() -> None:
     )
     p.add_argument("--lr", type=float, default=1e-4, help="Adam learning rate (CNN)")
     p.add_argument("--dropout", type=float, default=0.2, help="dense-layer dropout (CNN)")
+    p.add_argument(
+        "--fp32", action="store_true", help="disable mixed precision (CNN, default is fp16)"
+    )
     args = p.parse_args()
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S"
@@ -134,6 +137,10 @@ def main() -> None:
 
     t0 = time.time()
     if args.model == "cnn":
+        if not args.fp32:
+            import keras
+
+            keras.mixed_precision.set_global_policy("mixed_float16")  # ~2x on tensor cores
         score = train_cnn(df, args.ensemble, args.epochs, args.seed, args.lr, args.dropout)
     else:
         score = train_rf(df, args.model.split("-")[1], args.n_trials, args.seed)

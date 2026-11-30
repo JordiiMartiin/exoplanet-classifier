@@ -37,7 +37,8 @@ def build_astronet(
         x = layers.Dense(dense_units, activation="relu", name=f"dense{i}")(x)
         if dropout:
             x = layers.Dropout(dropout, name=f"dropout{i}")(x)
-    out = layers.Dense(1, activation="sigmoid", name="p_planet")(x)
+    # float32 output even under mixed precision, so the sigmoid/log-loss stay stable.
+    out = layers.Dense(1, activation="sigmoid", dtype="float32", name="p_planet")(x)
     model = keras.Model([g_in, l_in], out, name="astronet")
     model.compile(
         optimizer=keras.optimizers.Adam(learning_rate),
