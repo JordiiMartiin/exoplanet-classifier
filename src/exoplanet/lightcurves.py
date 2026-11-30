@@ -2,19 +2,28 @@
 
 Going to the archive directory listing is ~10x faster than ``lightkurve.search_lightcurve``
 (one HTTP request instead of a catalogue query) and lets us read the FITS files in memory,
-so nothing but the processed views ever touches the disk.
+so the raw files (~6 MB per star) never touch the disk.
+
+The good cadences of each star are cached as a small ``.npz`` (~0.5 MB: float64 time,
+float32 flux) so that the preprocessing can be changed and re-run without downloading
+anything again.
 """
 
 from __future__ import annotations
 
 import io
+import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import requests
 from astropy.io import fits
 
+DEFAULT_CACHE = Path(
+    os.environ.get("EXOPLANET_CACHE", Path.home() / ".cache/exoplanet/lightcurves")
+)
 MAST_ROOT = "https://archive.stsci.edu/missions/kepler/lightcurves"
 _LLC_RE = re.compile(r"kplr\d{9}-\d{13}_llc\.fits")
 
@@ -72,3 +81,43 @@ def download_star(
         if own:
             session.close()
     return sorted(segments, key=lambda s: s.time[0])
+
+
+def save_segments(path: Path, segments: list[Segment]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp.npz")
+    np.savez(
+        tmp,
+        time=np.concatenate([s.time for s in segments]),
+        flux=np.concatenate([s.flux for s in segments]).astype(np.float32),
+        quarter=np.concatenate([np.full(s.time.size, s.quarter, np.int8) for s in segments]),
+    )
+    tmp.replace(path)
+
+
+def load_segments(path: Path) -> list[Segment]:
+    with np.load(path) as z:
+        time, flux, quarter = z["time"], z["flux"].astype(np.float64), z["quarter"]
+    cuts = np.flatnonzero(np.diff(quarter) != 0) + 1
+    return [
+        Segment(time=t, flux=f, quarter=int(q[0]))
+        for t, f, q in zip(
+            np.split(time, cuts), np.split(flux, cuts), np.split(quarter, cuts), strict=True
+        )
+        if t.size
+    ]
+
+
+def get_star(
+    kepid: int, session: requests.Session | None = None, cache_dir: Path | None = DEFAULT_CACHE
+) -> list[Segment]:
+    """Light curve of a star from the local cache, downloading it on a cache miss."""
+    if cache_dir is None:
+        return download_star(kepid, session)
+    path = Path(cache_dir) / f"{int(kepid):09d}.npz"
+    if path.exists():
+        return load_segments(path)
+    segments = download_star(kepid, session)
+    if segments:
+        save_segments(path, segments)
+    return segments

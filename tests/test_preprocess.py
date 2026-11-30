@@ -9,6 +9,7 @@ from exoplanet.preprocess import (
     detrend,
     fit_spline,
     in_transit,
+    is_commensurate,
     normalize_view,
     phase_fold,
     process_tce,
@@ -73,8 +74,15 @@ def test_bin_median_basic_and_interpolation():
     x = np.array([0.1, 0.2, 2.1, 2.2, 3.5])
     y = np.array([1.0, 3.0, 5.0, 7.0, 9.0])
     out = bin_median(x, y, num_bins=4, bin_width=1.0, x_min=0.0, x_max=4.0)
-    # bins [0,1) [1,2) [2,3) [3,4): second bin is empty and gets interpolated
-    assert out.tolist() == [2.0, 4.0, 6.0, 9.0]
+    # bins [0,1) [1,2) [2,3) [3,4): the empty second bin gets the median of the others
+    assert out.tolist() == [2.0, 6.0, 6.0, 9.0]
+
+
+def test_bin_median_overlapping_bins():
+    x = np.linspace(0, 1, 101)
+    out = bin_median(x, x, num_bins=11, bin_width=0.3, x_min=0.0, x_max=1.0)
+    assert out.size == 11 and np.all(np.diff(out) > 0)
+    assert out[0] == pytest.approx(0.145, abs=0.01) and out[-1] == pytest.approx(0.845, abs=0.01)
 
 
 @pytest.mark.parametrize("bad", [dict(num_bins=1), dict(bin_width=0.0), dict(x_max=-1.0)])
@@ -116,6 +124,30 @@ def test_process_tce_removes_other_tces(make_lc, eph):
     g_clean, _ = process_tce([(t, combined)], eph, others=[other])
     # Without removing the deeper second signal, the folded curve gets polluted by it.
     assert np.std(g_clean[: GLOBAL_BINS // 3]) < np.std(g_with[: GLOBAL_BINS // 3])
+
+
+@pytest.mark.parametrize(
+    ("p1", "p2", "expected"),
+    [
+        (5.0, 5.0005, True),
+        (10.0, 5.0, True),
+        (5.0, 15.0, True),
+        (5.0, 5.1, False),
+        (5.0, 7.0, False),
+    ],
+)
+def test_is_commensurate(p1, p2, expected):
+    assert is_commensurate(p1, p2) is expected
+
+
+def test_process_tce_keeps_secondary_eclipse(make_lc, eph):
+    """A second TCE with the same period (a binary's secondary eclipse) must stay visible."""
+    t, f = make_lc(eph, depth=2e-3)
+    secondary = Ephemeris(period=eph.period, t0=eph.t0 + eph.period / 2, duration=eph.duration)
+    _, f2 = make_lc(secondary, depth=1e-3, noise=0.0, trend_amp=0.0)
+    g, _ = process_tce([(t, f * f2 / 5000.0)], eph, others=[secondary])
+    # Secondary eclipse at phase +-0.5 (the edges of the global view) is still there.
+    assert min(g[:5].min(), g[-5:].min()) < -0.3
 
 
 def test_process_tce_no_data_raises(eph):

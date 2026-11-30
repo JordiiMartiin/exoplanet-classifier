@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from .lightcurves import download_star
+from .lightcurves import DEFAULT_CACHE, get_star
 from .preprocess import Ephemeris, process_tce
 
 log = logging.getLogger(__name__)
@@ -31,10 +31,13 @@ def ephemeris(row: pd.Series) -> Ephemeris:
 
 
 def process_star(
-    kepid: int, tces: pd.DataFrame, session: requests.Session
+    kepid: int,
+    tces: pd.DataFrame,
+    session: requests.Session | None = None,
+    cache_dir: Path | None = DEFAULT_CACHE,
 ) -> dict[str, np.ndarray]:
-    """Download one star and return stacked views for every TCE that could be processed."""
-    segments = [(s.time, s.flux) for s in download_star(kepid, session)]
+    """Load (or download) one star and return stacked views for every processable TCE."""
+    segments = [(s.time, s.flux) for s in get_star(kepid, session, cache_dir)]
     if not segments:
         raise ValueError("no light-curve data")
     ephs = {row.tce_id: ephemeris(row._asdict()) for row in tces.itertuples(index=False)}
@@ -54,12 +57,14 @@ def process_star(
     return {"tce_id": np.array(ids), "global_view": np.stack(glob), "local_view": np.stack(loc)}
 
 
-def _work(kepid: int, tces: pd.DataFrame, out_dir: Path, retries: int) -> None:
+def _work(
+    kepid: int, tces: pd.DataFrame, out_dir: Path, retries: int, cache_dir: Path | None
+) -> None:
     """Process one star and write its views atomically (runs in a worker process)."""
     with requests.Session() as session:
         for attempt in range(retries + 1):
             try:
-                arrays = process_star(kepid, tces, session)
+                arrays = process_star(kepid, tces, session, cache_dir)
                 break
             except (requests.RequestException, OSError) as exc:
                 if attempt == retries:
@@ -76,6 +81,7 @@ def build(
     out_dir: str | Path = "data/processed",
     workers: int = 8,
     retries: int = 2,
+    cache_dir: Path | None = DEFAULT_CACHE,
 ) -> pd.DataFrame:
     """Process every star in ``catalog`` (resumable). Returns a table of failures.
 
@@ -95,7 +101,7 @@ def build(
     failures = []
     start = time.time()
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(_work, k, groups[k], out_dir, retries): k for k in todo}
+        futures = {pool.submit(_work, k, groups[k], out_dir, retries, cache_dir): k for k in todo}
         for i, fut in enumerate(as_completed(futures), 1):
             kepid = futures[fut]
             try:

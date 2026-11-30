@@ -134,8 +134,9 @@ def bin_median(
     """Median of ``y`` in ``num_bins`` equally spaced (possibly overlapping) bins.
 
     Bin ``i`` covers ``[x_min + i*step, x_min + i*step + bin_width)`` with ``step`` chosen so
-    the last bin ends at ``x_max``. Empty bins are filled by linear interpolation from their
-    neighbours. ``x`` must be sorted.
+    the last bin ends at ``x_max``. Empty bins get the median of the non-empty ones (the
+    out-of-transit baseline): interpolating across a gap would draw a straight ramp that
+    the model could mistake for a real feature. ``x`` must be sorted.
     """
     if num_bins < 2:
         raise ValueError("num_bins must be >= 2")
@@ -152,9 +153,7 @@ def bin_median(
     empty = np.isnan(out)
     if empty.all():
         raise ValueError("every bin is empty")
-    if empty.any():
-        centres = lo + bin_width / 2
-        out[empty] = np.interp(centres[empty], centres[~empty], out[~empty])
+    out[empty] = np.median(out[~empty])
     return out
 
 
@@ -189,13 +188,32 @@ def make_views(
     return normalize_view(global_view), normalize_view(local_view)
 
 
+def is_commensurate(
+    p1: float, p2: float, ratios: Sequence[float] = (1, 2, 3, 1 / 2, 1 / 3), tol: float = 2e-3
+) -> bool:
+    """True if two periods are (almost exactly) equal or in a small integer ratio.
+
+    An eclipsing binary often produces several TCEs with the same period (primary and
+    secondary eclipse) or twice/half of it. Those are the *same* system, and the secondary
+    eclipse is the best evidence that it is not a planet, so it must not be removed.
+    """
+    r = p1 / p2
+    return any(abs(r / m - 1) < tol for m in ratios)
+
+
 def process_tce(
     segments: Sequence[tuple[np.ndarray, np.ndarray]],
     eph: Ephemeris,
     others: Sequence[Ephemeris] = (),
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Full pipeline for one TCE: detrend, drop other TCEs' transits, build both views."""
+    """Full pipeline for one TCE: detrend, drop other TCEs' transits, build both views.
+
+    ``others`` are the remaining TCEs of the same star. Their transits are removed so they
+    do not pollute this TCE's folded curve, except for TCEs with a commensurate period,
+    which are most likely eclipses of the same binary system (see ``is_commensurate``).
+    """
     time, flux = detrend(segments, eph)
+    others = [o for o in others if not is_commensurate(o.period, eph.period)]
     if others:
         keep = np.ones_like(time, dtype=bool)
         for other in others:

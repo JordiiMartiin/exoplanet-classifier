@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import argparse
 import logging
+from pathlib import Path
 
 from exoplanet.catalog import load_catalog, sample_stars
 from exoplanet.dataset import build
+from exoplanet.lightcurves import DEFAULT_CACHE
 
 
 def main() -> None:
@@ -25,6 +27,14 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--workers", type=int, default=8, help="parallel downloads (be polite to MAST)")
     p.add_argument("--out", default="data/processed")
+    p.add_argument(
+        "--cache",
+        default=str(DEFAULT_CACHE),
+        help="raw light-curve cache (re-running the preprocessing needs no download)",
+    )
+    p.add_argument(
+        "--rebuild", action="store_true", help="delete processed views first (keeps the cache)"
+    )
     p.add_argument("--kepid", type=int, nargs="*", help="process only these stars (debugging)")
     args = p.parse_args()
 
@@ -39,7 +49,10 @@ def main() -> None:
     )
     counts = subset["av_training_set"].value_counts().to_dict()
     logging.info("%d TCEs on %d stars: %s", len(subset), subset["kepid"].nunique(), counts)
-    failures = build(subset, args.out, workers=args.workers)
+    if args.rebuild:
+        for f in Path(args.out).glob("*.npz"):
+            f.unlink()
+    failures = build(subset, args.out, workers=args.workers, cache_dir=Path(args.cache))
     logging.info(
         "done, %d stars failed%s", len(failures), " (see failures.csv)" if len(failures) else ""
     )
