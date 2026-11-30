@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,19 +65,28 @@ def read_llc(data: bytes) -> Segment:
 
 
 def download_star(
-    kepid: int, session: requests.Session | None = None, timeout: float = 60.0
+    kepid: int,
+    session: requests.Session | None = None,
+    timeout: float = 60.0,
+    threads: int = 3,
 ) -> list[Segment]:
-    """All quarters of a star, sorted by time. Empty quarters are dropped."""
+    """All quarters of a star, sorted by time. Empty quarters are dropped.
+
+    The ~15 quarterly files are fetched with a few threads: the download is limited by
+    network latency, not bandwidth or CPU.
+    """
     own = session is None
     session = session or requests.Session()
+
+    def fetch(url: str) -> Segment:
+        resp = session.get(url, timeout=timeout)
+        resp.raise_for_status()
+        return read_llc(resp.content)
+
     try:
-        segments = []
-        for url in list_llc_files(kepid, session, timeout):
-            resp = session.get(url, timeout=timeout)
-            resp.raise_for_status()
-            seg = read_llc(resp.content)
-            if seg.time.size > 0:
-                segments.append(seg)
+        urls = list_llc_files(kepid, session, timeout)
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            segments = [seg for seg in pool.map(fetch, urls) if seg.time.size > 0]
     finally:
         if own:
             session.close()
