@@ -60,6 +60,23 @@ def in_transit(time: np.ndarray, eph: Ephemeris, width_factor: float = 1.0) -> n
     return np.abs(phase_fold(time, eph.period, eph.t0)) < width_factor * eph.duration
 
 
+def _drop_sparse_knots(t: np.ndarray, knots: np.ndarray, min_points: int = 4) -> np.ndarray:
+    """Remove knots until every inter-knot interval holds at least ``min_points`` points.
+
+    Masked transits and data gaps leave empty intervals, which make the least-squares
+    spline singular (Schoenberg-Whitney condition). Interval ``i`` lies between knots
+    ``i-1`` and ``i``, so merging it with a neighbour means deleting knot ``i`` (or knot
+    ``i-1`` for the last interval).
+    """
+    while knots.size:
+        counts = np.diff(np.searchsorted(t, np.concatenate([[t[0]], knots, [t[-1]]])))
+        worst = int(np.argmin(counts))
+        if counts[worst] >= min_points:
+            break
+        knots = np.delete(knots, min(worst, knots.size - 1))
+    return knots
+
+
 def fit_spline(
     time: np.ndarray,
     flux: np.ndarray,
@@ -82,12 +99,7 @@ def fit_spline(
     for _ in range(n_iter):
         t, f = time[use], flux[use]
         knots = np.arange(t[0] + knot_spacing, t[-1] - knot_spacing / 2, knot_spacing)
-        # Keep only knots with data on both sides (Schoenberg-Whitney condition).
-        if knots.size:
-            counts = np.diff(np.searchsorted(t, np.concatenate([[t[0]], knots, [t[-1]]])))
-            while knots.size and np.any(counts < 4):
-                knots = np.delete(knots, int(np.argmin(counts[:-1])) if counts[:-1].size else 0)
-                counts = np.diff(np.searchsorted(t, np.concatenate([[t[0]], knots, [t[-1]]])))
+        knots = _drop_sparse_knots(t, knots)
         try:
             spline = LSQUnivariateSpline(t, f, knots, k=3)
         except ValueError:

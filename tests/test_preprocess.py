@@ -5,6 +5,7 @@ from exoplanet.preprocess import (
     GLOBAL_BINS,
     LOCAL_BINS,
     Ephemeris,
+    _drop_sparse_knots,
     bin_median,
     detrend,
     fit_spline,
@@ -46,6 +47,17 @@ def test_fit_spline_follows_trend_and_ignores_mask(make_lc, eph):
     assert np.max(np.abs(f[out] / trend[out] - 1)) < 1e-3
     # ...and it does not dip into the 1% transit it was told to ignore.
     assert np.median(f[~out] / trend[~out]) < 0.995
+
+
+def test_drop_sparse_knots_removes_only_what_is_needed():
+    t = np.r_[np.linspace(0, 6, 300), np.linspace(9.8, 10, 3)]  # gap, then 3 lonely points
+    knots = np.arange(1.0, 10.0, 1.0)
+    kept = _drop_sparse_knots(t, knots)
+    counts = np.diff(np.searchsorted(t, np.r_[t[0], kept, t[-1]]))
+    assert counts.min() >= 4
+    # Knots inside the well-sampled part are untouched.
+    assert set(np.arange(1.0, 6.0)) <= set(kept.tolist())
+    assert _drop_sparse_knots(t, np.array([])).size == 0
 
 
 def test_fit_spline_robust_to_outliers():
