@@ -213,12 +213,12 @@ def is_commensurate(
     return any(abs(r / m - 1) < tol for m in ratios)
 
 
-def process_tce(
+def prepare_lightcurve(
     segments: Sequence[tuple[np.ndarray, np.ndarray]],
     eph: Ephemeris,
     others: Sequence[Ephemeris] = (),
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Full pipeline for one TCE: detrend, drop other TCEs' transits, build both views.
+    """Detrended light curve of one TCE with the other TCEs' transits removed.
 
     ``others`` are the remaining TCEs of the same star. Their transits are removed so they
     do not pollute this TCE's folded curve, except for TCEs with a commensurate period,
@@ -233,4 +233,35 @@ def process_tce(
         time, flux = time[keep], flux[keep]
     if time.size == 0:
         raise ValueError("no usable data")
-    return make_views(time, flux, eph)
+    return time, flux
+
+
+def odd_even_sigma(time: np.ndarray, flux: np.ndarray, eph: Ephemeris) -> float:
+    """Significance (in sigma) of the depth difference between odd and even transits.
+
+    If the pipeline found half the true period of an eclipsing binary, primary and secondary
+    eclipses alternate and have different depths; a planet's transits are all the same.
+    Uses the central half of each transit. Returns 0 when there is not enough data.
+    """
+    epoch = np.round((time - eph.t0) / eph.period).astype(np.int64)
+    core = np.abs(phase_fold(time, eph.period, eph.t0)) < eph.duration / 4
+    depths, errs = [], []
+    for parity in (0, 1):
+        f = flux[core & (epoch % 2 == parity)]
+        if f.size < 3:
+            return 0.0
+        mad = np.median(np.abs(f - np.median(f)))
+        depths.append(1.0 - np.median(f))
+        # Standard error of the median ~ 1.253 * sigma / sqrt(n), with sigma = 1.4826 * MAD.
+        errs.append(1.253 * 1.4826 * mad / np.sqrt(f.size))
+    err = np.hypot(*errs)
+    return float(abs(depths[0] - depths[1]) / err) if err > 0 else 0.0
+
+
+def process_tce(
+    segments: Sequence[tuple[np.ndarray, np.ndarray]],
+    eph: Ephemeris,
+    others: Sequence[Ephemeris] = (),
+) -> tuple[np.ndarray, np.ndarray]:
+    """Full pipeline for one TCE: ``prepare_lightcurve`` then the global and local views."""
+    return make_views(*prepare_lightcurve(segments, eph, others), eph)

@@ -18,7 +18,7 @@ import pandas as pd
 import requests
 
 from .lightcurves import DEFAULT_CACHE, get_star
-from .preprocess import Ephemeris, process_tce
+from .preprocess import Ephemeris, make_views, odd_even_sigma, prepare_lightcurve
 
 log = logging.getLogger(__name__)
 
@@ -42,20 +42,27 @@ def process_star(
     if not segments:
         raise ValueError("no light-curve data")
     ephs = {row.tce_id: ephemeris(row._asdict()) for row in tces.itertuples(index=False)}
-    ids, glob, loc = [], [], []
+    ids, glob, loc, odd_even = [], [], [], []
     for tid, eph in ephs.items():
         others = [e for t, e in ephs.items() if t != tid]
         try:
-            g, lv = process_tce(segments, eph, others)
+            time, flux = prepare_lightcurve(segments, eph, others)
+            g, lv = make_views(time, flux, eph)
         except ValueError as exc:
             log.warning("TCE %s skipped: %s", tid, exc)
             continue
         ids.append(tid)
         glob.append(g.astype(np.float32))
         loc.append(lv.astype(np.float32))
+        odd_even.append(odd_even_sigma(time, flux, eph))
     if not ids:
         raise ValueError("no TCE could be processed")
-    return {"tce_id": np.array(ids), "global_view": np.stack(glob), "local_view": np.stack(loc)}
+    return {
+        "tce_id": np.array(ids),
+        "global_view": np.stack(glob),
+        "local_view": np.stack(loc),
+        "odd_even_sigma": np.array(odd_even, dtype=np.float32),
+    }
 
 
 def _work(
@@ -133,7 +140,8 @@ def load(catalog: pd.DataFrame, processed_dir: str | Path = "data/processed") ->
     """Join processed views with the catalog.
 
     Returns the catalog rows that have views, with two extra object columns
-    ``global_view`` and ``local_view`` (one numpy array per row).
+    ``global_view`` and ``local_view`` (one numpy array per row) and the scalar
+    ``odd_even_sigma`` (NaN for files built before it existed).
     """
     processed_dir = Path(processed_dir)
     rows = []
@@ -141,9 +149,14 @@ def load(catalog: pd.DataFrame, processed_dir: str | Path = "data/processed") ->
         if path.name.endswith(".tmp.npz"):
             continue
         with np.load(path) as z:
-            for tid, g, lv in zip(z["tce_id"], z["global_view"], z["local_view"], strict=True):
-                rows.append({"tce_id": str(tid), "global_view": g, "local_view": lv})
-    views = pd.DataFrame(rows, columns=["tce_id", "global_view", "local_view"])
+            oe = z["odd_even_sigma"] if "odd_even_sigma" in z else np.full(len(z["tce_id"]), np.nan)
+            for tid, g, lv, o in zip(
+                z["tce_id"], z["global_view"], z["local_view"], oe, strict=True
+            ):
+                rows.append(
+                    {"tce_id": str(tid), "global_view": g, "local_view": lv, "odd_even_sigma": o}
+                )
+    views = pd.DataFrame(rows, columns=["tce_id", "global_view", "local_view", "odd_even_sigma"])
     return catalog.merge(views, on="tce_id", how="inner").reset_index(drop=True)
 
 

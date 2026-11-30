@@ -56,6 +56,7 @@ def test_build_and_load(tmp_path, cached_stars):
     xg, xl, y = to_arrays(df)
     assert xg.shape == (3, GLOBAL_BINS, 1) and xl.shape == (3, LOCAL_BINS, 1)
     assert xg.dtype == np.float32 and y.tolist() == [1.0, 1.0, 1.0]
+    assert (df["odd_even_sigma"] < 5).all()  # identical synthetic transits
     # Every view has its transit at the centre, normalised to depth -1.
     assert np.allclose(xl.min(axis=1), -1.0)
     for view in xl[..., 0]:

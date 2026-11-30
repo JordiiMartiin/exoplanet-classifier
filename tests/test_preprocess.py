@@ -12,6 +12,7 @@ from exoplanet.preprocess import (
     in_transit,
     is_commensurate,
     normalize_view,
+    odd_even_sigma,
     phase_fold,
     process_tce,
     split_on_gaps,
@@ -165,3 +166,18 @@ def test_process_tce_keeps_secondary_eclipse(make_lc, eph):
 def test_process_tce_no_data_raises(eph):
     with pytest.raises(ValueError):
         process_tce([], eph)
+
+
+def test_odd_even_sigma_flags_alternating_eclipses():
+    """Half-period binary: odd eclipses 1% deep, even ones 0.5%. A planet: all equal."""
+    eph = Ephemeris(period=2.0, t0=131.0, duration=0.15)
+    t = np.arange(130.0, 220.0, 29.4 / 60 / 24)
+    rng = np.random.default_rng(0)
+    epoch = np.round((t - eph.t0) / eph.period).astype(int)
+    in_tr = np.abs(phase_fold(t, eph.period, eph.t0)) < eph.duration / 2
+    noise = rng.normal(0, 5e-4, t.size)
+    planet = 1 - 0.01 * in_tr + noise
+    binary = 1 - np.where(epoch % 2 == 0, 0.01, 0.005) * in_tr + noise
+    assert odd_even_sigma(t, planet, eph) < 3
+    assert odd_even_sigma(t, binary, eph) > 20
+    assert odd_even_sigma(t[:10], planet[:10], eph) == 0.0  # not enough in-transit data

@@ -69,7 +69,7 @@ Design decisions worth knowing about:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 make install          # numpy, astropy, scikit-learn, tensorflow, optuna, ...
-make test             # 40 unit tests on synthetic light curves, no network needed
+make test             # 43 tests on synthetic light curves, no network needed
 make data             # downloads ~55 GB of FITS from MAST (≈35 min), keeps a ~6 GB cache
 make train            # 2 Random Forests (Optuna) + 5 CNNs, ~X min on an RTX 3070
 make figures          # results/figures/*.png and results/summary.md

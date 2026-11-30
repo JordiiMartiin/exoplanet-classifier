@@ -72,5 +72,10 @@ VIEW_FEATURES = list(_view_stats(np.zeros(GLOBAL_BINS), np.zeros(LOCAL_BINS)))
 
 
 def view_features(df: pd.DataFrame) -> pd.DataFrame:
+    """View statistics plus the odd/even depth test computed during preprocessing."""
     rows = [_view_stats(g, lv) for g, lv in zip(df["global_view"], df["local_view"], strict=True)]
-    return pd.DataFrame(rows, index=df.index, columns=VIEW_FEATURES)
+    out = pd.DataFrame(rows, index=df.index, columns=VIEW_FEATURES)
+    if "odd_even_sigma" in df:
+        # log1p: the significance spans 0 to thousands for deep eclipsing binaries.
+        out["log_odd_even_sigma"] = np.log1p(df["odd_even_sigma"].astype(float))
+    return out
