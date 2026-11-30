@@ -40,3 +40,36 @@ def recall_at_precision(y_true: np.ndarray, y_score: np.ndarray, precision: floa
     prec = tp / np.arange(1, y.size + 1)
     ok = prec >= precision
     return float(tp[ok].max() / y.sum()) if ok.any() and y.sum() else 0.0
+
+
+def bootstrap_ci(
+    y_true: np.ndarray,
+    y_score: np.ndarray,
+    groups: np.ndarray,
+    n_boot: int = 1000,
+    alpha: float = 0.05,
+    seed: int = 0,
+) -> dict[str, tuple[float, float]]:
+    """Percentile confidence intervals for AUC and average precision.
+
+    Resamples whole *stars* (``groups``), not TCEs, because TCEs of one star are not
+    independent. Returns ``{"auc": (lo, hi), "average_precision": (lo, hi)}``.
+    """
+    y_true = np.asarray(y_true).astype(int)
+    y_score = np.asarray(y_score, dtype=float)
+    uniq, inv = np.unique(np.asarray(groups), return_inverse=True)
+    members = [np.flatnonzero(inv == i) for i in range(uniq.size)]
+    rng = np.random.default_rng(seed)
+    aucs, aps = [], []
+    for _ in range(n_boot):
+        idx = np.concatenate([members[i] for i in rng.integers(0, uniq.size, uniq.size)])
+        y, s = y_true[idx], y_score[idx]
+        if y.min() == y.max():  # a resample with a single class has no AUC
+            continue
+        aucs.append(roc_auc_score(y, s))
+        aps.append(average_precision_score(y, s))
+    q = [100 * alpha / 2, 100 * (1 - alpha / 2)]
+    return {
+        "auc": tuple(float(v) for v in np.percentile(aucs, q)),
+        "average_precision": tuple(float(v) for v in np.percentile(aps, q)),
+    }

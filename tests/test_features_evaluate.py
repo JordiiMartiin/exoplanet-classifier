@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from exoplanet.evaluate import metrics, recall_at_precision
+from exoplanet.evaluate import bootstrap_ci, metrics, recall_at_precision
 from exoplanet.features import (
     CATALOG_FEATURES,
     VIEW_FEATURES,
@@ -68,3 +68,27 @@ def test_recall_at_precision():
     assert recall_at_precision(y, s, 1.0) == pytest.approx(2 / 3)  # top 2 are both planets
     assert recall_at_precision(y, s, 0.75) == pytest.approx(1.0)  # top 4: 3/4 precision
     assert recall_at_precision(np.zeros(3), s[:3], 0.5) == 0.0
+
+
+def test_bootstrap_ci_contains_point_estimate_and_narrows_with_n():
+    rng = np.random.default_rng(0)
+
+    def sample(n):
+        y = rng.integers(0, 2, n)
+        return y, y + rng.normal(0, 1.0, n), np.arange(n)
+
+    y, s, g = sample(200)
+    ci = bootstrap_ci(y, s, g, n_boot=300)
+    point = metrics(y, s)["auc"]
+    assert ci["auc"][0] < point < ci["auc"][1]
+    y2, s2, g2 = sample(5000)
+    ci2 = bootstrap_ci(y2, s2, g2, n_boot=300)
+    assert ci2["auc"][1] - ci2["auc"][0] < ci["auc"][1] - ci["auc"][0]
+
+
+def test_bootstrap_resamples_whole_groups():
+    # Two stars, each with identical TCEs: any resample contains only whole stars.
+    y = np.array([1, 1, 0, 0])
+    s = np.array([0.9, 0.9, 0.1, 0.1])
+    ci = bootstrap_ci(y, s, np.array([1, 1, 2, 2]), n_boot=200)
+    assert ci["auc"] == (1.0, 1.0)

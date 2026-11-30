@@ -22,7 +22,7 @@ import pandas as pd
 
 from exoplanet.catalog import assign_splits, load_catalog
 from exoplanet.dataset import load, to_arrays
-from exoplanet.evaluate import metrics, recall_at_precision
+from exoplanet.evaluate import bootstrap_ci, metrics, recall_at_precision
 from exoplanet.features import catalog_features, view_features
 
 log = logging.getLogger("train")
@@ -54,7 +54,9 @@ def train_rf(df: pd.DataFrame, kind: str, n_trials: int, seed: int) -> np.ndarra
     return model.predict_proba(feats.to_numpy())[:, 1]
 
 
-def train_cnn(df: pd.DataFrame, ensemble: int, epochs: int, seed: int) -> np.ndarray:
+def train_cnn(
+    df: pd.DataFrame, ensemble: int, epochs: int, seed: int, lr: float, dropout: float
+) -> np.ndarray:
     import keras
 
     from exoplanet.models.cnn import build_astronet
@@ -71,7 +73,7 @@ def train_cnn(df: pd.DataFrame, ensemble: int, epochs: int, seed: int) -> np.nda
     scores = []
     for m in range(ensemble):
         keras.utils.set_random_seed(seed + m)
-        model = build_astronet(learning_rate=1e-4, dropout=0.2)
+        model = build_astronet(learning_rate=lr, dropout=dropout)
         stop = keras.callbacks.EarlyStopping(
             monitor="val_auc", mode="max", patience=8, restore_best_weights=True
         )
@@ -110,6 +112,13 @@ def main() -> None:
     p.add_argument("--n-trials", type=int, default=40, help="Optuna trials (RF)")
     p.add_argument("--ensemble", type=int, default=1, help="number of CNNs to average")
     p.add_argument("--epochs", type=int, default=100, help="max epochs (CNN, early stopping)")
+    p.add_argument(
+        "--val-only",
+        action="store_true",
+        help="report validation metrics and do not touch the test set (for tuning)",
+    )
+    p.add_argument("--lr", type=float, default=1e-4, help="Adam learning rate (CNN)")
+    p.add_argument("--dropout", type=float, default=0.2, help="dense-layer dropout (CNN)")
     args = p.parse_args()
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S"
@@ -125,21 +134,25 @@ def main() -> None:
 
     t0 = time.time()
     if args.model == "cnn":
-        score = train_cnn(df, args.ensemble, args.epochs, args.seed)
+        score = train_cnn(df, args.ensemble, args.epochs, args.seed, args.lr, args.dropout)
     else:
         score = train_rf(df, args.model.split("-")[1], args.n_trials, args.seed)
     elapsed = time.time() - t0
 
+    if args.val_only:
+        va = (df["split"] == "val").to_numpy()
+        log.info("VAL %s", json.dumps(metrics(df["label"].to_numpy()[va], score[va])))
+        return
     test = (df["split"] == "test").to_numpy()
+    y_test, s_test = df["label"].to_numpy()[test], score[test]
     res = {
         "model": args.model,
         "ensemble": args.ensemble if args.model == "cnn" else None,
         "train_seconds": round(elapsed, 1),
         "n_tce": {s: int((df["split"] == s).sum()) for s in ("train", "val", "test")},
-        "test": metrics(df["label"].to_numpy()[test], score[test]),
-        "test_recall_at_precision_0.9": recall_at_precision(
-            df["label"].to_numpy()[test], score[test], 0.9
-        ),
+        "test": metrics(y_test, s_test),
+        "test_ci95": bootstrap_ci(y_test, s_test, df["kepid"].to_numpy()[test]),
+        "test_recall_at_precision_0.9": recall_at_precision(y_test, s_test, 0.9),
     }
     log.info("TEST %s", json.dumps(res["test"]))
     (RESULTS / f"metrics_{args.model}.json").write_text(json.dumps(res, indent=2))
