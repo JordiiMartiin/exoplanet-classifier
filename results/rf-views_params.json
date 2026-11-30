@@ -1,0 +1,18 @@
+{
+  "cv_auc": 0.9310647038286038,
+  "n_estimators": 300,
+  "max_depth": 25,
+  "min_samples_leaf": 11,
+  "max_features": "log2",
+  "class_weight": "balanced",
+  "importances": {
+    "local_std_out": 0.2612,
+    "local_snr": 0.2299,
+    "local_width": 0.1915,
+    "local_asymmetry": 0.1593,
+    "secondary_depth": 0.0649,
+    "global_std_out": 0.0355,
+    "global_half_asym": 0.0346,
+    "local_bottom_flatness": 0.023
+  }
+}

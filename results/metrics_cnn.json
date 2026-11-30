@@ -1,0 +1,20 @@
+{
+  "model": "cnn",
+  "ensemble": 1,
+  "train_seconds": 42.7,
+  "n_tce": {
+    "train": 530,
+    "val": 48,
+    "test": 57
+  },
+  "test": {
+    "n": 57,
+    "positives": 8,
+    "auc": 0.9311224489795918,
+    "average_precision": 0.5837558887191241,
+    "accuracy": 0.8596491228070176,
+    "precision": 0.0,
+    "recall": 0.0
+  },
+  "test_recall_at_precision_0.9": 0.0
+}

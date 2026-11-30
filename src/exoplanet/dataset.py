@@ -1,0 +1,144 @@
+"""Build the dataset of (global view, local view, label) for a set of TCEs.
+
+Each star is downloaded once, all of its TCEs are processed, and the views are written to
+``<out_dir>/<kepid>.npz``. Raw FITS files are never stored. Stars that already have a file
+are skipped, so an interrupted build can simply be re-run.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import requests
+
+from .lightcurves import download_star
+from .preprocess import Ephemeris, process_tce
+
+log = logging.getLogger(__name__)
+
+
+def ephemeris(row: pd.Series) -> Ephemeris:
+    return Ephemeris(
+        period=float(row["tce_period"]),
+        t0=float(row["tce_time0bk"]),
+        duration=float(row["tce_duration"]) / 24.0,  # catalog gives hours
+    )
+
+
+def process_star(
+    kepid: int, tces: pd.DataFrame, session: requests.Session
+) -> dict[str, np.ndarray]:
+    """Download one star and return stacked views for every TCE that could be processed."""
+    segments = [(s.time, s.flux) for s in download_star(kepid, session)]
+    if not segments:
+        raise ValueError("no light-curve data")
+    ephs = {row.tce_id: ephemeris(row._asdict()) for row in tces.itertuples(index=False)}
+    ids, glob, loc = [], [], []
+    for tid, eph in ephs.items():
+        others = [e for t, e in ephs.items() if t != tid]
+        try:
+            g, lv = process_tce(segments, eph, others)
+        except ValueError as exc:
+            log.warning("TCE %s skipped: %s", tid, exc)
+            continue
+        ids.append(tid)
+        glob.append(g.astype(np.float32))
+        loc.append(lv.astype(np.float32))
+    if not ids:
+        raise ValueError("no TCE could be processed")
+    return {"tce_id": np.array(ids), "global_view": np.stack(glob), "local_view": np.stack(loc)}
+
+
+def _work(kepid: int, tces: pd.DataFrame, out_dir: Path, retries: int) -> None:
+    """Process one star and write its views atomically (runs in a worker process)."""
+    with requests.Session() as session:
+        for attempt in range(retries + 1):
+            try:
+                arrays = process_star(kepid, tces, session)
+                break
+            except (requests.RequestException, OSError) as exc:
+                if attempt == retries:
+                    raise
+                log.info("star %d: retry after %s", kepid, exc)
+                time.sleep(2.0 * (attempt + 1))
+    tmp = out_dir / f"{int(kepid):09d}.tmp.npz"
+    np.savez_compressed(tmp, **arrays)
+    tmp.replace(out_dir / f"{int(kepid):09d}.npz")  # atomic: no half-written files
+
+
+def build(
+    catalog: pd.DataFrame,
+    out_dir: str | Path = "data/processed",
+    workers: int = 8,
+    retries: int = 2,
+) -> pd.DataFrame:
+    """Process every star in ``catalog`` (resumable). Returns a table of failures.
+
+    Uses processes, not threads: parsing FITS and fitting splines is CPU-bound and
+    threads would serialise on the GIL.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    groups = {k: g for k, g in catalog.groupby("kepid")}
+    todo = [k for k in groups if not (out_dir / f"{int(k):09d}.npz").exists()]
+    # Random order: if the build is stopped early, what is done is an unbiased sample.
+    np.random.default_rng(0).shuffle(todo)
+    log.info(
+        "%d stars total, %d already done, %d to do", len(groups), len(groups) - len(todo), len(todo)
+    )
+
+    failures = []
+    start = time.time()
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(_work, k, groups[k], out_dir, retries): k for k in todo}
+        for i, fut in enumerate(as_completed(futures), 1):
+            kepid = futures[fut]
+            try:
+                fut.result()
+            except Exception as exc:  # noqa: BLE001 - record any failure and keep going
+                failures.append({"kepid": kepid, "error": f"{type(exc).__name__}: {exc}"})
+            if i % 25 == 0 or i == len(todo):
+                rate = i / (time.time() - start)
+                eta = (len(todo) - i) / rate / 60 if rate else float("nan")
+                log.info(
+                    "%d/%d stars (%.1f/s, ETA %.0f min, %d failed)",
+                    i,
+                    len(todo),
+                    rate,
+                    eta,
+                    len(failures),
+                )
+    fail_df = pd.DataFrame(failures, columns=["kepid", "error"])
+    if len(fail_df):
+        fail_df.to_csv(out_dir / "failures.csv", index=False)
+    return fail_df
+
+
+def load(catalog: pd.DataFrame, processed_dir: str | Path = "data/processed") -> pd.DataFrame:
+    """Join processed views with the catalog.
+
+    Returns the catalog rows that have views, with two extra object columns
+    ``global_view`` and ``local_view`` (one numpy array per row).
+    """
+    processed_dir = Path(processed_dir)
+    rows = []
+    for path in sorted(processed_dir.glob("[0-9]*.npz")):
+        if path.name.endswith(".tmp.npz"):
+            continue
+        with np.load(path) as z:
+            for tid, g, lv in zip(z["tce_id"], z["global_view"], z["local_view"], strict=True):
+                rows.append({"tce_id": str(tid), "global_view": g, "local_view": lv})
+    views = pd.DataFrame(rows, columns=["tce_id", "global_view", "local_view"])
+    return catalog.merge(views, on="tce_id", how="inner").reset_index(drop=True)
+
+
+def to_arrays(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Stack views into ``(N, 2001, 1)``, ``(N, 201, 1)`` arrays plus labels."""
+    xg = np.stack(df["global_view"].to_numpy())[..., None].astype(np.float32)
+    xl = np.stack(df["local_view"].to_numpy())[..., None].astype(np.float32)
+    return xg, xl, df["label"].to_numpy().astype(np.float32)

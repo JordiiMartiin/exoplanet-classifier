@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Data is downloaded/rebuilt by scripts/build_dataset.py
+data/
+
+# Large training artefacts (metrics and figures are kept)
+results/*.keras
+results/*.npz
+results/*.joblib
+
+.claude/settings.local.json

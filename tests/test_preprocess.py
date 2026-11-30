@@ -1,0 +1,123 @@
+import numpy as np
+import pytest
+
+from exoplanet.preprocess import (
+    GLOBAL_BINS,
+    LOCAL_BINS,
+    Ephemeris,
+    bin_median,
+    detrend,
+    fit_spline,
+    in_transit,
+    normalize_view,
+    phase_fold,
+    process_tce,
+    split_on_gaps,
+)
+
+
+def test_split_on_gaps():
+    t = np.array([0.0, 0.1, 0.2, 5.0, 5.1, 9.0])
+    parts = split_on_gaps(t, t * 2, max_gap=1.0)
+    assert [p[0].tolist() for p in parts] == [[0.0, 0.1, 0.2], [5.0, 5.1], [9.0]]
+    assert split_on_gaps(np.empty(0), np.empty(0)) == []
+
+
+def test_phase_fold_centres_transits_at_zero():
+    period, t0 = 3.0, 1.0
+    transits = t0 + period * np.arange(-2, 5)
+    assert np.allclose(phase_fold(transits, period, t0), 0.0)
+    ph = phase_fold(np.linspace(-50, 50, 1001), period, t0)
+    assert ph.min() >= -period / 2 and ph.max() < period / 2
+
+
+def test_in_transit_width():
+    eph = Ephemeris(period=10.0, t0=0.0, duration=0.5)
+    t = np.array([0.0, 0.49, 0.51, 5.0, 10.2])
+    assert in_transit(t, eph).tolist() == [True, True, False, False, True]
+
+
+def test_fit_spline_follows_trend_and_ignores_mask(make_lc, eph):
+    t, f = make_lc(eph, depth=0.01, noise=0.0, gap=None)
+    trend = fit_spline(t, f, in_transit(t, eph))
+    out = ~in_transit(t, eph)
+    # Out of transit the spline reproduces the smooth trend almost exactly...
+    assert np.max(np.abs(f[out] / trend[out] - 1)) < 1e-3
+    # ...and it does not dip into the 1% transit it was told to ignore.
+    assert np.median(f[~out] / trend[~out]) < 0.995
+
+
+def test_fit_spline_robust_to_outliers():
+    t = np.linspace(0, 10, 500)
+    f = np.ones_like(t)
+    f[::50] = 5.0  # flares
+    assert np.allclose(fit_spline(t, f), 1.0, atol=1e-6)
+
+
+def test_fit_spline_tiny_segment_returns_median():
+    t = np.arange(5.0)
+    f = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert np.allclose(fit_spline(t, f), 3.0)
+
+
+def test_detrend_flattens_baseline(make_lc, eph):
+    t, f = make_lc(eph)
+    time, flux = detrend([(t, f)], eph)
+    out = ~in_transit(time, eph)
+    assert np.all(np.diff(time) > 0)
+    assert abs(np.median(flux[out]) - 1) < 1e-4
+    assert np.std(flux[out]) < 3e-4  # trend removed, only ~1e-4 noise left
+
+
+def test_bin_median_basic_and_interpolation():
+    x = np.array([0.1, 0.2, 2.1, 2.2, 3.5])
+    y = np.array([1.0, 3.0, 5.0, 7.0, 9.0])
+    out = bin_median(x, y, num_bins=4, bin_width=1.0, x_min=0.0, x_max=4.0)
+    # bins [0,1) [1,2) [2,3) [3,4): second bin is empty and gets interpolated
+    assert out.tolist() == [2.0, 4.0, 6.0, 9.0]
+
+
+@pytest.mark.parametrize("bad", [dict(num_bins=1), dict(bin_width=0.0), dict(x_max=-1.0)])
+def test_bin_median_rejects_bad_args(bad):
+    kwargs = dict(num_bins=4, bin_width=1.0, x_min=0.0, x_max=4.0) | bad
+    with pytest.raises(ValueError):
+        bin_median(np.arange(3.0), np.arange(3.0), **kwargs)
+
+
+def test_normalize_view():
+    v = normalize_view(np.array([1.0, 1.0, 1.0, 0.5, 1.0]))
+    assert np.median(v) == 0 and v.min() == -1
+    flat = normalize_view(np.ones(5))
+    assert np.allclose(flat, 0)
+
+
+def test_process_tce_views(make_lc, eph):
+    t, f = make_lc(eph, depth=2e-3)
+    g, loc = process_tce([(t, f)], eph)
+    assert g.shape == (GLOBAL_BINS,) and loc.shape == (LOCAL_BINS,)
+    assert np.isfinite(g).all() and np.isfinite(loc).all()
+    # Transit is centred: the dip (bins below -0.5) is centred on the middle bin.
+    for view, n in ((loc, LOCAL_BINS), (g, GLOBAL_BINS)):
+        dip = np.flatnonzero(view < -0.5)
+        assert dip.size > 0 and abs(dip.mean() - n // 2) <= 2
+    # Box shape: the local view is ~-1 inside the transit and ~0 outside.
+    centre = loc[LOCAL_BINS // 2 - 5 : LOCAL_BINS // 2 + 5]
+    edges = np.concatenate([loc[:40], loc[-40:]])
+    assert np.median(centre) < -0.8
+    assert np.abs(np.median(edges)) < 0.1
+
+
+def test_process_tce_removes_other_tces(make_lc, eph):
+    t, f = make_lc(eph, depth=2e-3)
+    other = Ephemeris(period=11.0, t0=135.0, duration=0.3)
+    _, f2 = make_lc(other, depth=5e-3, noise=0.0, trend_amp=0.0)
+    combined = f * (f2 / 5000.0)  # star with two transiting signals
+    g_with, _ = process_tce([(t, combined)], eph)
+    g_clean, _ = process_tce([(t, combined)], eph, others=[other])
+    # Without removing the deeper second signal, the folded curve gets polluted by it.
+    assert np.std(g_clean[: GLOBAL_BINS // 3]) < np.std(g_with[: GLOBAL_BINS // 3])
+
+
+def test_process_tce_no_data_raises(eph):
+    with pytest.raises(ValueError):
+        process_tce([], eph)

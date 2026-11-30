@@ -1,0 +1,20 @@
+{
+  "model": "rf-views",
+  "ensemble": null,
+  "train_seconds": 6.7,
+  "n_tce": {
+    "train": 499,
+    "val": 40,
+    "test": 48
+  },
+  "test": {
+    "n": 48,
+    "positives": 7,
+    "auc": 0.9860627177700348,
+    "average_precision": 0.9367346938775509,
+    "accuracy": 0.9375,
+    "precision": 0.7,
+    "recall": 1.0
+  },
+  "test_recall_at_precision_0.9": 0.7142857142857143
+}
