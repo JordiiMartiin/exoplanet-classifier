@@ -5,6 +5,8 @@ AstroNet ([Shallue & Vanderburg 2018](https://arxiv.org/abs/1712.05044)).**
 
 [![CI](https://github.com/JordiiMartiin/exoplanet-classifier/actions/workflows/ci.yml/badge.svg)](https://github.com/JordiiMartiin/exoplanet-classifier/actions/workflows/ci.yml)
 
+**[Versión en español al final](#versión-en-español)**
+
 The Kepler space telescope monitored ~200,000 stars for four years. Its pipeline flagged
 every periodic dip in brightness as a *Threshold Crossing Event* (TCE), but most TCEs are
 not planets: eclipsing binaries, blended background stars, stellar variability or
@@ -136,3 +138,90 @@ make notebooks        # re-executes the notebooks
 - J. L. Coughlin et al. (2016), *Planetary Candidates Observed by Kepler. VII. (DR24)*, ApJS 224, 12.
 - Data: [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/) and
   [MAST](https://archive.stsci.edu/missions-and-data/kepler).
+
+---
+
+## Versión en español
+
+### Qué es este proyecto
+
+El telescopio espacial **Kepler** (NASA) observó unas 200.000 estrellas durante cuatro años,
+midiendo su brillo cada 30 minutos. Cuando un planeta pasa por delante de su estrella, el
+brillo baja muy poco (en el caso de la Tierra y el Sol, un 0,008 %) durante unas horas, una
+vez por órbita. A eso se le llama **tránsito**.
+
+El software de Kepler marcó cada bajada periódica de brillo como un posible planeta (un
+*TCE*, Threshold Crossing Event). Pero la mayoría **no son planetas**:
+
+- **Binarias eclipsantes**: dos estrellas que se eclipsan entre sí.
+- **Estrellas de fondo** mezcladas con la estrella observada.
+- **Variabilidad de la propia estrella** o ruido del instrumento.
+
+Este proyecto entrena una **red neuronal convolucional (CNN)** que mira la curva de luz y
+decide si la señal es un planeta o un impostor. Es una réplica, hecha desde cero, del
+artículo de Google y Harvard que en 2018 descubrió con este método dos planetas nuevos
+(Shallue y Vanderburg, *AstroNet*).
+
+### Cómo funciona, paso a paso
+
+1. **Datos.** Se descargan de la NASA las etiquetas de los 15.737 TCE revisados por expertos
+   y las curvas de luz de sus 9.865 estrellas: planeta candidato (PC), falso positivo
+   astrofísico (AFP) o fenómeno no transitorio (NTP).
+2. **Quitar la tendencia.** El brillo de una estrella deriva lentamente (manchas, efectos
+   térmicos del telescopio). Se ajusta un *spline* suave, ignorando los puntos del tránsito,
+   y se divide la curva por él, de modo que el brillo normal queda en 1.
+3. **Plegar en fase.** Un tránsito solo apenas se distingue del ruido. Si se superponen
+   todos los tránsitos de los cuatro años (doblando la curva con el periodo de la órbita),
+   la señal se suma y el ruido se promedia.
+4. **Dos "vistas" de tamaño fijo**, que son la entrada de la red:
+   - **vista global** (2001 puntos, la órbita entera): permite ver un eclipse secundario a
+     mitad de órbita, la firma típica de una binaria;
+   - **vista local** (201 puntos, zoom al tránsito): permite ver la forma. Un planeta da una
+     "U" de fondo plano; una binaria rasante, una "V".
+5. **Modelos.** Una CNN con dos ramas, una por vista, comparada con dos *Random Forest*
+   ajustados con Optuna.
+
+### Resultados
+
+Se evalúan sobre 1.569 TCE de 987 estrellas que ningún modelo vio al entrenar:
+
+| Modelo | AUC (intervalo 95 %) | Accuracy |
+|---|---|---|
+| CNN AstroNet (3 redes promediadas) | **0,985** (0,981–0,990) | 0,952 |
+| Random Forest con los parámetros del pipeline de Kepler | 0,969 (0,961–0,978) | 0,921 |
+| Random Forest con características de las vistas | 0,958 (0,947–0,968) | 0,894 |
+| Artículo original (2018) | 0,988 | 0,960 |
+
+El **AUC** mide lo bien que el modelo ordena los planetas por encima de los impostores: 1 es
+perfecto y 0,5 es azar.
+
+- **La CNN reproduce el artículo:** su AUC no se distingue estadísticamente del original.
+- **Aprender de la forma de la curva supera a los parámetros calculados por expertos.**
+  Exigiendo un 90 % de precisión, la CNN recupera el 88 % de los planetas y el mejor Random
+  Forest, el 55 %.
+- **El caso difícil son las binarias.** Los errores más seguros de la red son tránsitos que
+  parecen de planeta, pero que con datos de centroides (no usados aquí) se ve que vienen de
+  una estrella de fondo.
+
+### Decisiones importantes
+
+- **Separación por estrella.** Entrenamiento, validación y test se reparten por estrella, no
+  por TCE. Si no, dos señales casi iguales de la misma estrella podrían caer una en
+  entrenamiento y otra en test, e inflar el resultado.
+- **No borrar el eclipse secundario.** Al quitar los tránsitos de otros planetas de la misma
+  estrella, se borraba también el eclipse secundario de las binarias (que Kepler registra
+  como otro TCE con el mismo periodo), justo la mejor prueba de que no es un planeta. El
+  fallo se encontró mirando las gráficas y está corregido.
+- **El test se usa una sola vez.** Los hiperparámetros se ajustan solo con validación.
+
+### Limitaciones
+
+- Las etiquetas son de 2016 y tienen errores; parte del error restante es ruido en ellas.
+- Solo se usa la curva de luz. Trabajos posteriores (ExoMiner, 2022) añaden el movimiento del
+  centroide y parámetros de la estrella, que ayudan con las binarias de fondo.
+
+### Cómo ejecutarlo
+
+Los comandos están en la sección [Reproduce](#reproduce). La primera vez se descargan unos
+55 GB de la NASA (unos 35 minutos) y se guarda una caché de 6 GB; entrenar todo lleva unos
+20 minutos con una GPU RTX 3070.
