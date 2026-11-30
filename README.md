@@ -159,7 +159,7 @@ El software de Kepler marcó cada bajada periódica de brillo como un posible pl
 
 Este proyecto entrena una **red neuronal convolucional (CNN)** que mira la curva de luz y
 decide si la señal es un planeta o un impostor. Es una réplica, hecha desde cero, del
-artículo de Google y Harvard que en 2018 descubrió con este método dos planetas nuevos
+artículo de un investigador de Google y un astrónomo de la Universidad de Texas que en 2018 descubrió con este método dos planetas nuevos (Kepler-90i y Kepler-80g)
 (Shallue y Vanderburg, *AstroNet*).
 
 ### Cómo funciona, paso a paso
