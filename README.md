@@ -3,7 +3,7 @@
 **Finding planets in Kepler light curves with a 1D CNN: a from-scratch replication of
 AstroNet ([Shallue & Vanderburg 2018](https://arxiv.org/abs/1712.05044)).**
 
-[![CI](https://github.com/OWNER/exoplanet-classifier/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/exoplanet-classifier/actions/workflows/ci.yml)
+[![CI](https://github.com/JordiiMartiin/exoplanet-classifier/actions/workflows/ci.yml/badge.svg)](https://github.com/JordiiMartiin/exoplanet-classifier/actions/workflows/ci.yml)
 
 The Kepler space telescope monitored ~200,000 stars for four years. Its pipeline flagged
 every periodic dip in brightness as a *Threshold Crossing Event* (TCE), but most TCEs are
