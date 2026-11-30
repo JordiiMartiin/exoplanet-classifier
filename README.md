@@ -63,6 +63,11 @@ Design decisions worth knowing about:
   are cached (~0.6 MB/star), so the preprocessing can be changed and re-run in minutes.
 - **Augmentation by time reversal**, as in the paper: a transit played backwards is still a
   valid transit.
+- **Odd/even depth test** (not in AstroNet). If the pipeline found half the true period of
+  a binary, odd and even eclipses have different depths. Its significance in σ is an extra
+  feature of the view-based Random Forest. Honest note: on a random sample no planet
+  candidate exceeded 5σ, but only ~1% of AFPs did, because Kepler usually detects
+  binaries at the right period (and reports the secondary as a separate TCE).
 
 ## Reproduce
 
