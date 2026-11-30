@@ -173,6 +173,139 @@ plt.show()
 ]
 
 
+nb02 = [
+    md("""
+# 02 · Results and error analysis
+
+All numbers are on the **test stars** (10% of the stars, never used for training, model
+selection or tuning). Confidence intervals resample whole stars (`evaluate.bootstrap_ci`).
+"""),
+    code("""
+%matplotlib inline
+import json
+
+import matplotlib.pyplot as plt
+import pandas as pd
+from sklearn.calibration import calibration_curve
+from sklearn.metrics import roc_auc_score
+
+from exoplanet.catalog import load_catalog
+from exoplanet.dataset import load
+from exoplanet.plots import plot_views
+
+plt.rcParams.update({"figure.dpi": 110, "axes.spines.top": False, "axes.spines.right": False})
+NAMES = {"cnn": "AstroNet CNN", "rf-views": "RF (view features)", "rf-catalog": "RF (pipeline features)"}
+COL = {"cnn": "#2a6f97", "rf-views": "#e09f3e", "rf-catalog": "#7d7d7d"}
+
+rows = []
+for name in NAMES:
+    m = json.load(open(f"../results/metrics_{name}.json"))
+    t, ci = m["test"], m["test_ci95"]
+    rows.append({"model": NAMES[name], "AUC": t["auc"], "AUC 95% CI": f"{ci['auc'][0]:.3f}–{ci['auc'][1]:.3f}",
+                 "avg. precision": t["average_precision"], "accuracy": t["accuracy"],
+                 "precision": t["precision"], "recall": t["recall"]})
+pd.DataFrame(rows).set_index("model").round(3)
+"""),
+    code("""
+cat = load_catalog("../data/catalog/dr24_tce.csv")
+preds = {n: pd.read_csv(f"../results/predictions_{n}.csv") for n in NAMES}
+test = cat.merge(preds["cnn"].loc[preds["cnn"]["split"] == "test", ["tce_id", "score"]], on="tce_id")
+for n in ("rf-views", "rf-catalog"):
+    test = test.merge(preds[n][["tce_id", "score"]].rename(columns={"score": f"score_{n}"}), on="tce_id")
+test = test.rename(columns={"score": "score_cnn"})
+print(f"{len(test)} test TCEs on {test['kepid'].nunique()} stars:", test["av_training_set"].value_counts().to_dict())
+"""),
+    md("""
+## Which impostors are hard?
+
+AUC computed separately for planets vs. each kind of false positive.
+"""),
+    code("""
+out = {}
+for n in NAMES:
+    s = test[f"score_{n}"]
+    out[NAMES[n]] = {
+        f"PC vs {neg}": roc_auc_score(test.loc[test.av_training_set.isin(["PC", neg]), "label"],
+                                      s[test.av_training_set.isin(["PC", neg])])
+        for neg in ("AFP", "NTP")
+    }
+pd.DataFrame(out).T.round(4)
+"""),
+    md("""
+## Performance vs. signal-to-noise
+
+Weak signals are where classification is genuinely hard: a transit with SNR ≈ 10 is barely
+above the noise, so its shape (U vs. V, secondary eclipse) is hard to read.
+"""),
+    code("""
+bins = [7, 12, 20, 50, 1e9]
+labels = ["7–12", "12–20", "20–50", ">50"]
+test["snr_bin"] = pd.cut(test["tce_model_snr"], bins, labels=labels)
+rows = []
+for b, g in test.groupby("snr_bin", observed=True):
+    r = {"SNR": b, "n": len(g), "planets": int(g.label.sum())}
+    for n in NAMES:
+        pred = g[f"score_{n}"] >= 0.5
+        r[f"acc {NAMES[n]}"] = (pred == g.label.astype(bool)).mean()
+    rows.append(r)
+pd.DataFrame(rows).set_index("SNR").round(3)
+"""),
+    md("""
+## Calibration
+
+Can the CNN output be read as a probability? Points on the diagonal mean that, of the TCEs
+scored ≈ 0.8, about 80% really are planet candidates.
+"""),
+    code("""
+fig, ax = plt.subplots(figsize=(4.5, 4.5))
+for n in NAMES:
+    frac, mean = calibration_curve(test["label"], test[f"score_{n}"], n_bins=10, strategy="quantile")
+    ax.plot(mean, frac, "o-", ms=3, color=COL[n], label=NAMES[n])
+ax.plot([0, 1], [0, 1], ":", color="0.6")
+ax.set(xlabel="predicted probability", ylabel="observed fraction of PCs")
+ax.legend(frameon=False, fontsize=8)
+plt.show()
+"""),
+    md("""
+## Where the CNN and the Random Forest disagree
+
+TCEs that the pipeline-feature RF gets right and the CNN gets wrong (and vice versa) show
+what information each model is missing.
+"""),
+    code("""
+cnn_ok = (test.score_cnn >= 0.5) == test.label.astype(bool)
+rf_ok = (test["score_rf-catalog"] >= 0.5) == test.label.astype(bool)
+print(pd.crosstab(cnn_ok.rename("CNN correct"), rf_ok.rename("RF (pipeline) correct")))
+"""),
+    code("""
+views = load(cat, "../data/processed")
+v = views.merge(test[["tce_id", "score_cnn", "score_rf-catalog"]], on="tce_id")
+wrong = v[((v.score_cnn >= 0.5) != v.label.astype(bool))]
+sel = pd.concat([wrong[wrong.label == 0].nlargest(3, "score_cnn"), wrong[wrong.label == 1].nsmallest(3, "score_cnn")])
+fig, axes = plt.subplots(len(sel), 2, figsize=(11, 2.1 * len(sel)), gridspec_kw={"width_ratios": [2.2, 1]}, squeeze=False)
+for ax, (_, r) in zip(axes, sel.iterrows(), strict=True):
+    plot_views(r, ax, title=f"KIC {r.kepid} #{r.tce_plnt_num} · label {r.av_training_set} · CNN {r.score_cnn:.2f} · "
+                            f"RF {r['score_rf-catalog']:.2f} · SNR {r.tce_model_snr:.0f}")
+fig.tight_layout()
+plt.show()
+"""),
+    md("""
+## Training curves (first CNN of the ensemble)
+"""),
+    code("""
+h = pd.read_csv("../results/cnn_history_0.csv")
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3))
+for ax, metric, ylabel in ((a1, "loss", "loss"), (a2, "auc", "AUC")):
+    ax.plot(h[metric], label="train")
+    ax.plot(h[f"val_{metric}"], label="val")
+    ax.set(xlabel="epoch", ylabel=ylabel)
+a2.set_ylim(0.9, 1.0)
+a1.legend(frameon=False)
+plt.show()
+"""),
+]
+
+
 def write(cells, name: str) -> None:
     nb = nbf.v4.new_notebook()
     nb["cells"] = cells
@@ -182,4 +315,5 @@ def write(cells, name: str) -> None:
 
 if __name__ == "__main__":
     write(nb01, "01_from_light_curve_to_views.ipynb")
+    write(nb02, "02_results.ipynb")
     print("notebooks written")
