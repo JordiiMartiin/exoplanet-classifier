@@ -29,7 +29,9 @@ log = logging.getLogger("train")
 RESULTS = Path("results")
 
 
-def train_rf(df: pd.DataFrame, kind: str, n_trials: int, seed: int) -> np.ndarray:
+def train_rf(
+    df: pd.DataFrame, kind: str, n_trials: int, seed: int, save: bool = True
+) -> np.ndarray:
     from exoplanet.models.baseline import tune_random_forest
 
     feats = catalog_features(df) if kind == "catalog" else view_features(df)
@@ -48,14 +50,21 @@ def train_rf(df: pd.DataFrame, kind: str, n_trials: int, seed: int) -> np.ndarra
             key=lambda kv: -kv[1],
         )
     )
-    (RESULTS / f"rf-{kind}_params.json").write_text(
-        json.dumps({**info, "importances": importances}, indent=2)
-    )
+    if save:
+        (RESULTS / f"rf-{kind}_params.json").write_text(
+            json.dumps({**info, "importances": importances}, indent=2)
+        )
     return model.predict_proba(feats.to_numpy())[:, 1]
 
 
 def train_cnn(
-    df: pd.DataFrame, ensemble: int, epochs: int, seed: int, lr: float, dropout: float
+    df: pd.DataFrame,
+    ensemble: int,
+    epochs: int,
+    seed: int,
+    lr: float,
+    dropout: float,
+    save: bool = True,
 ) -> np.ndarray:
     import keras
 
@@ -95,10 +104,11 @@ def train_cnn(
             best + 1,
             hist.history["val_auc"][best],
         )
-        pd.DataFrame(hist.history).to_csv(RESULTS / f"cnn_history_{m}.csv", index_label="epoch")
         scores.append(model.predict([xg, xl], batch_size=256, verbose=0).ravel())
-        if m == 0:
-            model.save(RESULTS / "cnn_0.keras")
+        if save:  # --val-only experiments must not overwrite the final model's artefacts
+            pd.DataFrame(hist.history).to_csv(RESULTS / f"cnn_history_{m}.csv", index_label="epoch")
+            if m == 0:
+                model.save(RESULTS / "cnn_0.keras")
         keras.backend.clear_session()
     return np.mean(scores, axis=0)
 
@@ -141,12 +151,19 @@ def main() -> None:
             import keras
 
             keras.mixed_precision.set_global_policy("mixed_float16")  # ~2x on tensor cores
-        score = train_cnn(df, args.ensemble, args.epochs, args.seed, args.lr, args.dropout)
+        score = train_cnn(
+            df, args.ensemble, args.epochs, args.seed, args.lr, args.dropout, not args.val_only
+        )
     else:
-        score = train_rf(df, args.model.split("-")[1], args.n_trials, args.seed)
+        score = train_rf(df, args.model.split("-")[1], args.n_trials, args.seed, not args.val_only)
     elapsed = time.time() - t0
 
     if args.val_only:
+        if args.model != "cnn":
+            log.warning(
+                "the RF is fitted on train+val (grouped CV replaces the val split), so the "
+                "VAL line below is optimistic: compare settings with the logged cv_auc"
+            )
         va = (df["split"] == "val").to_numpy()
         log.info("VAL %s", json.dumps(metrics(df["label"].to_numpy()[va], score[va])))
         return

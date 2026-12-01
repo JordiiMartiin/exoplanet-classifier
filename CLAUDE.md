@@ -20,7 +20,9 @@ Portfolio project: code, README, commits and comments in **English**.
 
 ## Rules that protect the results
 - Splits and CV folds are **by star** (`kepid`). Never split TCEs at random.
-- Tune with `scripts/train.py ... --val-only`. The test set is evaluated once per final model.
+- Tune with `scripts/train.py ... --val-only` (it writes nothing to `results/`). The test set is
+  evaluated once per final model. `--seed` also changes the star split, not only the initialisation.
+  For the RF, `--val-only` metrics are optimistic (it is fitted on train+val): compare `cv_auc`.
 - Do not remove commensurate-period TCEs from a star's light curve (`preprocess.is_commensurate`):
   they are binary secondaries, the main evidence against a planet.
 - `data/` and model weights are not committed; `results/*.json|csv` and `results/figures/` are.
