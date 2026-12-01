@@ -15,3 +15,11 @@ results/*.npz
 results/*.joblib
 
 .claude/settings.local.json
+
+# Agent working notes (local only)
+.agent/
+
+# Personal Spanish course and its test (local only)
+aprende/
+tests/test_lecciones.py
+CLAUDE.local.md
